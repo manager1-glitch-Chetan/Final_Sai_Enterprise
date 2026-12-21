@@ -157,7 +157,7 @@ function fieldHTML(f, v) {
   else if (f.t === 'textarea') inner = '<textarea name="' + f.n + '"' + dis + ' placeholder="' + esc(f.ph || '') + '">' + esc(val || '') + '</textarea>';
   else if (f.t === 'checkbox') inner = '<label style="display:flex;gap:8px;align-items:center;font-weight:500;color:var(--ink)"><input type="checkbox" name="' + f.n + '"' + (val ? ' checked' : '') + dis + (f.reload ? ' data-reload' : '') + '> ' + esc(f.cb || f.l) + '</label>';
   else if (f.t === 'out') inner = '<div class="ro" data-out="' + f.n + '"></div>';
-  else if (f.t === 'files') inner = '<input type="file" multiple data-files="' + f.n + '"><div class="chips" id="fc-' + f.n + '">' + ((FS.files[f.n] || []).map(a => '<span class="chip">' + esc(a.name) + '</span>').join('')) + '</div>';
+  else if (f.t === 'files') inner = '<input type="file" multiple' + (f.accept ? ' accept="' + esc(f.accept) + '"' : '') + ' data-files="' + f.n + '"><div class="chips" id="fc-' + f.n + '">' + ((FS.files[f.n] || []).map(a => '<span class="chip">' + esc(a.name) + '</span>').join('')) + '</div>';
   else if (f.t === 'image') inner = '<input type="file" accept="image/*" data-image="' + f.n + '"><div id="fi-' + f.n + '">' + (FS.images[f.n] ? '<img class="img" style="max-width:220px" alt="" src="' + FS.images[f.n] + '">' : '') + '</div>';
   else if (f.t === 'lines') return '<div class="' + cls + '"><label>' + esc(f.l) + req + '</label>' + linesHTML(f, v) + '</div>';
   else inner = '<input name="' + f.n + '" type="' + (f.t || 'text') + '" value="' + esc(val == null ? '' : val) + '"' + (f.step ? ' step="' + f.step + '"' : f.t === 'number' ? ' step="any"' : '') + (f.min != null ? ' min="' + f.min + '"' : '') + (f.max != null ? ' max="' + f.max + '"' : '') + dis + ' placeholder="' + esc(f.ph || '') + '"' + (f.reload ? ' data-reload' : '') + '>';
@@ -220,7 +220,7 @@ function openForm(cfg) {
   form.addEventListener('input', e => { if (e.target.dataset.files || e.target.dataset.image) return; collectForm(form); refreshCalc(form); });
   form.addEventListener('change', async e => {
     const t = e.target;
-    if (t.dataset.files) { FS.files[t.dataset.files] = await readFiles(t.files); $('#fc-' + t.dataset.files, form).innerHTML = FS.files[t.dataset.files].map(a => '<span class="chip">' + esc(a.name) + '</span>').join(''); return; }
+    if (t.dataset.files) { const fd = cfg.fields.find(x => x.n === t.dataset.files), maxBytes = fd && fd.maxBytes; if (maxBytes && Array.from(t.files || []).some(f => f.size > maxBytes)) { t.value = ''; toast((fd.l || 'Attachment') + ' files must be ' + Math.round(maxBytes / 1024 / 1024) + ' MB or smaller.', 'err'); return; } FS.files[t.dataset.files] = await readFiles(t.files, maxBytes); $('#fc-' + t.dataset.files, form).innerHTML = FS.files[t.dataset.files].map(a => '<span class="chip">' + esc(a.name) + '</span>').join(''); return; }
     if (t.dataset.image) { const f = t.files[0]; if (f) { FS.images[t.dataset.image] = await readImage(f); $('#fi-' + t.dataset.image, form).innerHTML = '<img class="img" style="max-width:220px" alt="" src="' + FS.images[t.dataset.image] + '">'; } return; }
     collectForm(form);
     const ln = t.dataset.ln;
@@ -257,10 +257,11 @@ function openForm(cfg) {
   const first = $('input:not([disabled]),select:not([disabled])', form); if (first) first.focus();
   return ov;
 }
-function readFiles(list) {
+function readFiles(list, maxBytes) {
+  const limit = N(maxBytes) || 150 * 1024;
   return Promise.all(Array.prototype.slice.call(list || []).map(f => new Promise(res => {
     const o = { name: f.name, size: f.size, type: f.type };
-    if (f.size > 150 * 1024) return res(o);
+    if (f.size > limit) return res(o);
     const r = new FileReader(); r.onload = () => { o.data = r.result; res(o); }; r.onerror = () => res(o); r.readAsDataURL(f);
   })));
 }

@@ -32,7 +32,6 @@ function poDocHTML(p, kind) {
     '<div class="pd-sign"><div><span></span>Prepared by<br><b>' + e(p.createdBy || '') + '</b></div><div><span></span>Checked and approved by</div><div><span></span>For ' + e(co.name) + '<br><b>Authorised signatory</b></div></div><p class="pd-foot">This is a computer generated ' + (SO ? 'sales order' : 'purchase order') + '.</p></div>';
 }
 ACT.poCopy = id => { const p = byId('pos', id); closeAllOv(); openView('Purchase order copy · ' + esc(p.no), '<div class="pd-wrap">' + poDocHTML(p, 'po') + '</div>', btn('poView', id, 'Order details') + btn('poPDF', id, ic('download') + ' Download PDF', 'hot'), 900); };
-ACT.soCopy = id => { const p = byId('sos', id); closeAllOv(); openView('Sales order copy · ' + esc(p.no), '<div class="pd-wrap">' + poDocHTML(p, 'so') + '</div>', btn('soView', id, 'Order details') + btn('soPDF', id, ic('download') + ' Download PDF', 'hot'), 900); };
 function orderPDF(p, kind) {
   const d = poDocData(p, kind), SO = d.SO, t = s => String(s == null ? '' : s).replace(/₹/g, 'Rs. ').replace(/·/g, '-');
   if (!(window.jspdf && window.jspdf.jsPDF)) { toast('The PDF library did not load. Check your internet connection and try again.', 'err'); return; }

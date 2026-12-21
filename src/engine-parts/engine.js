@@ -106,8 +106,12 @@ function wacCost(itemId, addQty, rate) {
   if (addQty > 0 && rate > 0) it.cost = r2((have * N(it.cost) + addQty * rate) / (have + addQty));
 }
 const stockValue = wh => DB.items.reduce((s, i) => s + (wh ? bal(i.id, wh) : onHand(i.id)) * N(i.cost), 0);
+const liveStockTxn = t => !t.reversedBy && !t.reversalOf;
+const openingStockQty = item => r3(DB.txns.filter(t => t.item === item && t.refModule === 'Manual' && t.type === 'Adjustment' && /^(?:Opening stock|Opening balance)(?:\s|$)/i.test(t.remarks || '') && liveStockTxn(t)).reduce((s, t) => s + t.qtyIn - t.qtyOut, 0));
+const purchaseQty = item => r3(DB.txns.filter(t => t.item === item && liveStockTxn(t) && (t.source === 'Purchase' || t.type === 'Manual Purchase')).reduce((s, t) => s + t.qtyIn - t.qtyOut, 0));
+const salesQty = item => r3(DB.txns.filter(t => t.item === item && liveStockTxn(t) && (t.source === 'Sales' || t.type === 'Manual Sales')).reduce((s, t) => s + t.qtyOut - t.qtyIn, 0));
 const lowItems = wh => DB.items.filter(i => i.active !== false && N(i.min) > 0 && (wh ? bal(i.id, wh) : onHand(i.id)) < N(i.min));
-const stockStatus = i => { const q = onHand(i.id); return q <= 0 ? 'Out of Stock' : N(i.min) > 0 && q < N(i.min) ? 'Low Stock' : 'In Stock'; };
+const stockStatus = i => { const q = onHand(i.id); return q <= 0 ? 'Out of Stock' : N(i.min) > 0 && q < N(i.min) ? 'Low Stock' : N(i.maxLevel) > 0 && q > N(i.maxLevel) ? 'Overstock' : 'In Stock'; };
 
 /* ---------- purchase ---------- */
 const CLOSED = ['Cancelled', 'Short Closed'];
@@ -242,7 +246,7 @@ function saveSO(v, id) {
       s.items.forEach(old => { if (old.dispatched > 0 || old.returned > 0 || N(old.cancelled) > 0) { const nl = lines.find(l => l.item === old.item); if (!nl) throw new Error('Cannot remove ' + itemLbl(old.item) + ': it is already dispatched'); if (nl.qty < r3(old.dispatched + N(old.cancelled))) throw new Error(itemLbl(old.item) + ': quantity cannot be less than the ' + qty(old.dispatched) + ' already dispatched or cancelled'); } });
       lines.forEach(l => { const o = s.items.find(x => x.item === l.item); l.dispatched = o ? o.dispatched : 0; l.returned = o ? o.returned : 0; l.cancelled = o ? N(o.cancelled) : 0; });
     } else { s = { id: uid(), no: docNo('SO', v.date), createdBy: meName(), createdAt: nowTs(), status: 'Open' }; lines.forEach(l => { l.dispatched = 0; l.returned = 0; l.cancelled = 0; }); DB.sos.unshift(s); }
-    Object.assign(s, { date: v.date, customer: v.customer, custPo: String(v.custPo || '').trim(), expected: lineExp(lines), payTerms: String(v.payTerms || '').trim(), terms: String(v.terms == null ? (s.terms || DB.settings.soTerms) : v.terms).trim(), remarks: String(v.remarks || '').trim(), items: lines.map(l => ({ item: l.item, exp: l.exp || '', qty: l.qty, rate: l.rate, taxPct: l.taxPct, dispatched: l.dispatched, returned: l.returned, cancelled: l.cancelled })) });
+    Object.assign(s, { date: v.date, customer: v.customer, custPo: String(v.custPo || '').trim(), att: v.att || s.att || [], expected: lineExp(lines), payTerms: String(v.payTerms || '').trim(), terms: String(v.terms == null ? (s.terms || DB.settings.soTerms) : v.terms).trim(), remarks: String(v.remarks || '').trim(), items: lines.map(l => ({ item: l.item, exp: l.exp || '', qty: l.qty, rate: l.rate, taxPct: l.taxPct, dispatched: l.dispatched, returned: l.returned, cancelled: l.cancelled })) });
     s.total = soStats(s).value; refreshSO(s);
     log(id ? 'Updated' : 'Created', 'Sales Order', s.no, nm('customers', s.customer) + ' · ' + inr(s.total)); return s;
   });
