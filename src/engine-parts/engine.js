@@ -110,6 +110,22 @@ const liveStockTxn = t => !t.reversedBy && !t.reversalOf;
 const openingStockQty = item => r3(DB.txns.filter(t => t.item === item && t.refModule === 'Manual' && t.type === 'Adjustment' && /^(?:Opening stock|Opening balance)(?:\s|$)/i.test(t.remarks || '') && liveStockTxn(t)).reduce((s, t) => s + t.qtyIn - t.qtyOut, 0));
 const purchaseQty = item => r3(DB.txns.filter(t => t.item === item && liveStockTxn(t) && (t.source === 'Purchase' || t.type === 'Manual Purchase')).reduce((s, t) => s + t.qtyIn - t.qtyOut, 0));
 const salesQty = item => r3(DB.txns.filter(t => t.item === item && liveStockTxn(t) && (t.source === 'Sales' || t.type === 'Manual Sales')).reduce((s, t) => s + t.qtyOut - t.qtyIn, 0));
+const invTxns = item => DB.txns.filter(t => t.item === item && liveStockTxn(t));
+const invTxnQty = (item, pred, direction) => r3(invTxns(item).filter(pred).reduce((s, t) => s + (direction === 'net' ? t.qtyIn - t.qtyOut : direction === 'in' ? t.qtyIn : t.qtyOut), 0));
+const invMetrics = item => {
+  const txns = invTxns(item), start = new Date(today() + 'T00:00:00'); start.setDate(start.getDate() - 30); const from = start.toISOString().slice(0, 10);
+  const consumed = txns.filter(t => t.date >= from && (t.type === 'Dispatch' || t.type === 'Sales Return' || t.type === 'Manual Sales' || t.type === 'Production Consumption' || t.type === 'Manual Consumption')).reduce((s, t) => s + (t.type === 'Sales Return' ? -t.qtyIn : t.qtyOut), 0);
+  const isOpening = t => t.type === 'Adjustment' && /^(?:Opening stock|Opening balance)(?:\s|$)/i.test(t.remarks || '');
+  const opening = invTxnQty(item, isOpening, 'net');
+  const adjustment = invTxnQty(item, t => t.type === 'Adjustment' && !isOpening(t), 'net');
+  const pending = r3(DB.pos.reduce((s, p) => s + (['Open', 'Partial'].includes(p.status) ? p.items.filter(l => l.item === item).reduce((a, l) => a + pendQ(l, l.received), 0) : 0), 0));
+  const received = invTxnQty(item, t => t.type === 'Purchase Receipt' && t.source === 'Purchase', 'in');
+  const returned = invTxnQty(item, t => t.type === 'Purchase Return' && t.source === 'Purchase', 'out');
+  const prodUse = invTxnQty(item, t => t.type === 'Production Consumption', 'out');
+  const manualIn = invTxnQty(item, t => t.source === 'Manual' && t.type !== 'Adjustment' && t.type !== 'Transfer In' && t.type !== 'Transfer Out' && t.qtyIn > 0, 'in');
+  const manualOut = invTxnQty(item, t => t.source === 'Manual' && t.type !== 'Adjustment' && t.type !== 'Transfer In' && t.type !== 'Transfer Out' && t.type !== 'Manual Consumption' && t.qtyOut > 0, 'out') + invTxnQty(item, t => t.type === 'Manual Consumption', 'out');
+  return { opening, adc: r3(Math.max(0, consumed) / 30), pending, inTransit: 0, received, returned, prodUse, manualIn, manualOut, adjustment, closing: onHand(item), rate: N((byId('items', item) || {}).cost), value: r2(onHand(item) * N((byId('items', item) || {}).cost)) };
+};
 const lowItems = wh => DB.items.filter(i => i.active !== false && N(i.min) > 0 && (wh ? bal(i.id, wh) : onHand(i.id)) < N(i.min));
 const stockStatus = i => { const q = onHand(i.id); return q <= 0 ? 'Out of Stock' : N(i.min) > 0 && q < N(i.min) ? 'Low Stock' : N(i.maxLevel) > 0 && q > N(i.maxLevel) ? 'Overstock' : 'In Stock'; };
 
